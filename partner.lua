@@ -219,14 +219,15 @@ function create_UIBox_notify_alert(_achievement, _type)
     return ret
 end
 
-function Card:add_partner_speech_bubble(forced_key)
+function Card:add_partner_speech_bubble(forced_key, vars, lines)
     if not Partner_API.config.enable_speech_bubble then return end
+    if not lines and (not forced_key or not (G.localization.quips_parsed and G.localization.quips_parsed[forced_key])) then return end
     self:remove_partner_speech_bubble()
     local align = nil
     if self.T.x+self.T.w/2 > G.ROOM.T.w/2 then align = "cl" end
     self.config.speech_bubble_align = {align = align or "cr", offset = {x=align and -0.1 or 0.1,y=0}, parent = self}
     self.children.speech_bubble = UIBox{
-        definition = G.UIDEF.partner_speech_bubble(forced_key),
+        definition = G.UIDEF.partner_speech_bubble(forced_key, vars, lines),
         config = self.config.speech_bubble_align
     }
     self.children.speech_bubble:set_role{role_type = "Minor", xy_bond = "Strong", r_bond = "Weak", major = self}
@@ -246,9 +247,15 @@ function Card:add_partner_speech_bubble(forced_key)
     return true end}))
 end
 
-function G.UIDEF.partner_speech_bubble(forced_key)
+function G.UIDEF.partner_speech_bubble(forced_key, vars, lines)
     local text = {}
-    localize{type = "quips", key = forced_key or "pq_1", nodes=text}
+    if lines then
+        for _, line in ipairs(lines) do
+            text[#text+1] = {{n=G.UIT.T, config={text = tostring(line), colour = G.C.UI.TEXT_DARK, scale = 0.35}}}
+        end
+    else
+        localize{type = "quips", key = forced_key, nodes = text, vars = vars or {}}
+    end
     local row = {}
     for k, v in ipairs(text) do
         row[#row+1] = {n=G.UIT.R, config={align = "cl"}, nodes=v}
@@ -259,6 +266,25 @@ function G.UIDEF.partner_speech_bubble(forced_key)
         }}
     }}
     return t
+end
+
+-- Public API: make this partner say a quip key, raw text/line array, or an auto-picked quip
+function Card:say_partner_quip(content, vars)
+    if not Partner_API.config.enable_speech_bubble then return end
+    local key, lines = nil, nil
+    if type(content) == "table" then
+        lines = content
+    elseif type(content) == "string" then
+        if G.localization.quips_parsed and G.localization.quips_parsed[content] then
+            key = content
+        else
+            lines = {content}
+        end
+    else
+        key = self:pick_quip()
+    end
+    if not key and not lines then return end
+    self:add_partner_speech_bubble(key, vars, lines)
 end
 
 function Card:partner_say_stuff(n)
@@ -463,7 +489,14 @@ G.FUNCS.skip_partner = function()
 end
 
 G.FUNCS.random_partner = function()
-    local center = pseudorandom_element(G.P_CENTER_POOLS["Partner"], pseudoseed(os.time()))
+    local pool = {}
+    for _, v in pairs(G.P_CENTER_POOLS["Partner"]) do
+        if v:is_unlocked() then
+            pool[#pool+1] = v
+        end
+    end
+    if #pool == 0 then return end
+    local center = pseudorandom_element(pool, pseudoseed(os.time()))
     G.GAME.viewed_partner = center
     for k, v in pairs(G.P_CENTER_POOLS["Partner"]) do
         if v == G.GAME.viewed_partner then
@@ -731,32 +764,54 @@ end
 function Card:calculate_partner(context)
     if not context then return end
     local obj = self.config.center
+    local ret
     if self.ability.set == "Partner" and obj.calculate and type(obj.calculate) == "function" then
-        local ret = obj:calculate(self, context)
-        self:general_partner_speech(context)
-        if ret then return ret end
+        ret = obj:calculate(self, context)
     end
+    self:general_partner_speech(context)
+    if ret then return ret end
+end
+
+-- Collect quip keys with an exact "<prefix><number>" suffix (no substring false positives)
+local function collect_quip_keys(prefix)
+    local keys = {}
+    for k in pairs(G.localization.misc.quips or {}) do
+        if k:sub(1, #prefix) == prefix and k:sub(#prefix + 1):match("^%d+$") then
+            keys[#keys+1] = k
+        end
+    end
+    table.sort(keys)
+    return keys
 end
 
 function Card:pick_quip(category)
-    if self.config.center.individual_quips then
-        local max_quips = 0
-        for k, v in pairs(G.localization.misc.quips) do
-            if string.find(k, self.config.center.key) then
-                max_quips = max_quips + 1
-            end
+    local center = self.config.center
+    local tier = nil
+    if category == "pet" then
+        tier = G.GAME.round <= 8 and "low" or (G.GAME.round <= 16 and "medium" or "high")
+    end
+    local prefixes = {}
+    if center.individual_quips then
+        if category then prefixes[#prefixes+1] = center.key .. "_" .. category .. "_" end
+        if tier then prefixes[#prefixes+1] = center.key .. "_" .. tier .. "_" end
+        prefixes[#prefixes+1] = center.key .. "_"
+    end
+    local general = category == "ending" and "ending" or (tier or "general")
+    local keys, seed = {}, general
+    for _, prefix in ipairs(prefixes) do
+        keys = collect_quip_keys(prefix)
+        if #keys > 0 then seed = prefix; break end
+    end
+    if #keys == 0 then
+        seed = general .. "_"
+        keys = collect_quip_keys(seed)
+        if general == "ending" and G.localization.misc.quips and G.localization.misc.quips.dq_1 then
+            keys[#keys+1] = "dq_1"
         end
-        return self.config.center.key .. "_" .. math.random(1, max_quips)
     end
-    local pool = {}
-    local pattern = category == "pet" and (
-        G.GAME.round <= 8 and "low" or (G.GAME.round <= 16 and "medium" or "high")
-    ) or (category == "ending" and "ending" or "general")
-    for k, v in pairs(G.localization.misc.quips) do
-        if string.find(k, pattern) then pool[#pool+1] = k end
-    end
-    if category == "ending" then pool[#pool+1] = "dq_1" end
-    return pseudorandom_element(pool, pseudoseed(pattern))
+    if #keys == 0 then return nil end
+    local key = pseudorandom_element(keys, pseudoseed(seed))
+    return key
 end
 
 function Card:general_partner_speech(context)
@@ -850,20 +905,29 @@ Partner_API.inject = function(partner_key, path, value, mode)
     for _, p in pairs(G.P_CENTER_POOLS["Partner"]) do
         if p.key == partner_key then target = p; break end
     end
-    if not target then return end
+    if not target or type(path) ~= "string" then return false end
     local keys = {}
     for k in string.gmatch(path, "[^%.]+") do keys[#keys+1] = k end
+    if #keys == 0 then return false end
     local parent = target
-    for i = 1, #keys - 1 do parent = parent[keys[i]] end
+    for i = 1, #keys - 1 do
+        if type(parent[keys[i]]) ~= "table" then
+            if mode == "del" then return false end
+            parent[keys[i]] = {}
+        end
+        parent = parent[keys[i]]
+    end
     local last = keys[#keys]
     if mode == "del" then
         parent[last] = nil
     elseif mode == "set" then
         parent[last] = value
     else
-        parent[last] = parent[last] or {}
+        if type(value) ~= "table" then return false end
+        if type(parent[last]) ~= "table" then parent[last] = {} end
         for k, v in pairs(value) do parent[last][k] = v end
     end
+    return true
 end
 
 -- Atlas Page
