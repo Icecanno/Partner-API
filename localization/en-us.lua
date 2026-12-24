@@ -74,7 +74,7 @@ return {
                 },
                 unlock={
                     "Win a run with",
-                    "{C:attention}Buglar{} on",
+                    "{C:attention}Burglar{} on",
                     "{C:attention}Gold Stake{} difficulty",
                 },
             },
@@ -126,7 +126,7 @@ return {
                 unlock={
                     "Win a run with",
                     "{C:attention}Red Card{} on",
-                    "on {C:attention}Gold Stake{} difficulty",
+                    "{C:attention}Gold Stake{} difficulty",
                 },
             },
             pnr_partner_fantasy={
@@ -189,7 +189,7 @@ return {
                 },
                 unlock={
                     "Win a run with",
-                    "{C:attention}Juggle{} onr",
+                    "{C:attention}Juggler{} on",
                     "{C:attention}Gold Stake{} difficulty",
                 },
             },
@@ -588,7 +588,7 @@ return {
                 "Top-notch work",
             },
             high_3={
-                "Showndown Boss",
+                "Showdown Boss",
                 "here we come!",
             },
             high_4={
